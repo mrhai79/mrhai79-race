@@ -122,7 +122,7 @@ for (;;) {
         continue;
       }
 
-      const size = Math.max(0,Math.min(0.12,Number(decision.size)||0));
+      const size = Math.max(0,Math.min(1.0,Number(decision.size)||0));
       const target = Math.round((decision.action === "long" ? size : -size)*100)/100;
       console.log(`${market}: signal=${decision.action}, size=${size}, target=${target}, reason=${decision.reason}`);
 
