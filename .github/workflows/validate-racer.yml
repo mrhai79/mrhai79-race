@@ -1,0 +1,33 @@
+name: Validate Racer branch
+
+on:
+  push:
+    branches:
+      - risk-hardening-20261231
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: TypeScript compile
+        run: npx tsc --noEmit --target ES2022 --module NodeNext --moduleResolution NodeNext --strict --skipLibCheck *.ts elyra-sdk/*.ts
+      - name: Backtest BTC
+        run: npm run backtest -- BTC
+      - name: Backtest ETH
+        run: npm run backtest -- ETH
+      - name: Backtest SOL
+        run: npm run backtest -- SOL
