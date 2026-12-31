@@ -13,7 +13,7 @@ function atr(candles: Snapshot["candles"], period = 20): number {
 }
 
 const MIN_TARGET_SIZE = 0.1;
-const MAX_TARGET_SIZE = 0.5;
+const MAX_TARGET_SIZE = 1.0;
 // Risk budget remains 0.25% of equity at planned stop, before gaps/slippage.
 const MAX_STOP_RISK_PER_TRADE = 0.0025;
 
