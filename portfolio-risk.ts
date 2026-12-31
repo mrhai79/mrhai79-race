@@ -1,9 +1,7 @@
 /**
- * Shared, account-agnostic portfolio risk gate.
- *
- * This module is deliberately pure: callers must supply verified equity,
- * peak/day-start equity and live exposures from the exchange/Arena adapter.
- * Never substitute intended targets for confirmed positions.
+ * Pure shared portfolio risk gate. Inputs must come from verified live account
+ * data; intended order targets and local cached position files are not evidence
+ * of current exposure.
  */
 export type PortfolioRiskInput = {
   equity: number;
@@ -12,7 +10,6 @@ export type PortfolioRiskInput = {
   consecutiveLosses: number;
   exposures: Record<string, number>;
 };
-
 export type PortfolioRiskPolicy = {
   maxMarketExposure: number;
   maxTotalExposure: number;
@@ -20,7 +17,6 @@ export type PortfolioRiskPolicy = {
   maxDrawdownPct: number;
   maxConsecutiveLosses: number;
 };
-
 export type PortfolioRiskResult = {
   allowed: boolean;
   totalExposure: number;
@@ -28,63 +24,50 @@ export type PortfolioRiskResult = {
   drawdownPct: number;
   reason: string;
 };
-
-function finitePositive(value: number): boolean {
-  return Number.isFinite(value) && value > 0;
-}
-
+const finitePositive = (v: unknown): v is number =>
+  typeof v === "number" && Number.isFinite(v) && v > 0;
+const blocked = (reason: string): PortfolioRiskResult => ({
+  allowed: false, totalExposure: 0, dailyLossPct: 0, drawdownPct: 0,
+  reason: "RISK DATA INVALID: " + reason
+});
 export function evaluatePortfolioRisk(
   input: PortfolioRiskInput,
   policy: PortfolioRiskPolicy
 ): PortfolioRiskResult {
-  const invalid = (reason: string): PortfolioRiskResult => ({
-    allowed: false, totalExposure: 0, dailyLossPct: 0, drawdownPct: 0,
-    reason: "RISK DATA INVALID: " + reason
-  });
-
-  if (!finitePositive(input.equity) ||
-      !finitePositive(input.peakEquity) ||
+  if (!input || typeof input !== "object") return blocked("input must be an object.");
+  if (!policy || typeof policy !== "object") return blocked("policy must be an object.");
+  if (!finitePositive(input.equity) || !finitePositive(input.peakEquity) ||
       !finitePositive(input.dayStartEquity)) {
-    return invalid("equity, peakEquity and dayStartEquity must be finite positive values.");
+    return blocked("equity, peakEquity and dayStartEquity must be finite positive values.");
   }
-  if (!Number.isInteger(input.consecutiveLosses) || input.consecutiveLosses < 0) {
-    return invalid("consecutiveLosses must be a non-negative integer.");
-  }
+  if (input.peakEquity < input.equity) return blocked("peakEquity cannot be below current equity.");
+  if (!Number.isInteger(input.consecutiveLosses) || input.consecutiveLosses < 0)
+    return blocked("consecutiveLosses must be a non-negative integer.");
   if (!input.exposures || typeof input.exposures !== "object" ||
-      Object.values(input.exposures).some(v => !Number.isFinite(v))) {
-    return invalid("every live exposure must be a finite number.");
-  }
-
-  const policyValues = [
-    policy.maxMarketExposure, policy.maxTotalExposure,
-    policy.maxDailyLossPct, policy.maxDrawdownPct
-  ];
-  if (policyValues.some(v => !Number.isFinite(v) || v <= 0 || v > 1) ||
-      !Number.isInteger(policy.maxConsecutiveLosses) ||
-      policy.maxConsecutiveLosses < 1) {
-    return invalid("risk policy thresholds are invalid.");
-  }
-
-  const exposures = Object.values(input.exposures);
-  const totalExposure = exposures.reduce((sum, value) => sum + Math.abs(value), 0);
+      Array.isArray(input.exposures) ||
+      Object.entries(input.exposures).some(([k,v]) => !k || typeof v !== "number" || !Number.isFinite(v)))
+    return blocked("exposures must be a map of market names to finite numeric weights.");
+  const limits = [policy.maxMarketExposure, policy.maxTotalExposure,
+    policy.maxDailyLossPct, policy.maxDrawdownPct];
+  if (limits.some(v => typeof v !== "number" || !Number.isFinite(v) || v <= 0 || v > 1) ||
+      !Number.isInteger(policy.maxConsecutiveLosses) || policy.maxConsecutiveLosses < 1)
+    return blocked("risk policy thresholds are invalid.");
+  const values = Object.values(input.exposures);
+  const totalExposure = values.reduce((sum, v) => sum + Math.abs(v), 0);
+  if (!Number.isFinite(totalExposure)) return blocked("total exposure overflowed numeric range.");
   const dailyLossPct = Math.max(0, (input.dayStartEquity - input.equity) / input.dayStartEquity);
   const drawdownPct = Math.max(0, (input.peakEquity - input.equity) / input.peakEquity);
-
-  if (exposures.some(v => Math.abs(v) > policy.maxMarketExposure)) {
-    return { allowed: false, totalExposure, dailyLossPct, drawdownPct, reason: "Per-market exposure cap exceeded." };
-  }
-  if (totalExposure > policy.maxTotalExposure) {
-    return { allowed: false, totalExposure, dailyLossPct, drawdownPct, reason: "Total portfolio exposure cap exceeded." };
-  }
-  if (dailyLossPct >= policy.maxDailyLossPct) {
-    return { allowed: false, totalExposure, dailyLossPct, drawdownPct, reason: "Daily loss circuit breaker triggered." };
-  }
-  if (drawdownPct >= policy.maxDrawdownPct) {
-    return { allowed: false, totalExposure, dailyLossPct, drawdownPct, reason: "Peak-to-current drawdown circuit breaker triggered." };
-  }
-  if (input.consecutiveLosses >= policy.maxConsecutiveLosses) {
-    return { allowed: false, totalExposure, dailyLossPct, drawdownPct, reason: "Consecutive-loss circuit breaker triggered." };
-  }
-
+  const result = (reason: string): PortfolioRiskResult =>
+    ({ allowed: false, totalExposure, dailyLossPct, drawdownPct, reason });
+  if (values.some(v => Math.abs(v) > policy.maxMarketExposure))
+    return result("Per-market exposure cap exceeded.");
+  if (totalExposure > policy.maxTotalExposure)
+    return result("Total portfolio exposure cap exceeded.");
+  if (dailyLossPct >= policy.maxDailyLossPct)
+    return result("Daily loss circuit breaker triggered.");
+  if (drawdownPct >= policy.maxDrawdownPct)
+    return result("Peak-to-current drawdown circuit breaker triggered.");
+  if (input.consecutiveLosses >= policy.maxConsecutiveLosses)
+    return result("Consecutive-loss circuit breaker triggered.");
   return { allowed: true, totalExposure, dailyLossPct, drawdownPct, reason: "Portfolio risk checks passed." };
 }
