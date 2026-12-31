@@ -15,4 +15,9 @@ assert.equal(evaluatePortfolioRisk({ ...base, peakEquity: 9_000 }, policy).allow
 assert.equal(evaluatePortfolioRisk(base, { ...policy, maxTotalExposure: 2 }).allowed, false);
 assert.equal(evaluatePortfolioRisk(base, null as unknown as typeof policy).allowed, false);
 assert.equal(evaluatePortfolioRisk(null as unknown as typeof base, policy).allowed, false);
-console.log("Portfolio risk tests passed (12 safety assertions).");
+import { evaluateTargetExposure } from "./portfolio-risk.js";
+assert.equal(evaluateTargetExposure({ BTC: 0.05, ETH: 0.05, SOL: 0 }, "BTC", 0.08, { maxMarketExposure: 0.12, maxTotalExposure: 0.18 }).allowed, true);
+assert.equal(evaluateTargetExposure({ BTC: 0.05, ETH: 0.10, SOL: 0 }, "BTC", 0.10, { maxMarketExposure: 0.12, maxTotalExposure: 0.18 }).allowed, false);
+assert.equal(evaluateTargetExposure({ BTC: 0, ETH: 0, SOL: 0 }, "SOL", 0.13, { maxMarketExposure: 0.12, maxTotalExposure: 0.18 }).allowed, false);
+assert.equal(evaluateTargetExposure({ BTC: 0, ETH: 0, SOL: 0 }, "SOL", 0.05, { maxMarketExposure: 0.12, maxTotalExposure: 0.18 }).allowed, true);
+console.log("Portfolio risk tests passed (16 safety assertions).");
