@@ -6,6 +6,7 @@
 import { account, signMessage } from "./elyra-sdk/eth.js";
 import { candles, snapshot } from "./data.js";
 import { decide } from "./racer.js";
+import { evaluateTargetExposure } from "./portfolio-risk.js";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 
@@ -16,6 +17,7 @@ const STATE_PATH = ".elyra/positions.json";
 const POLL_MS = 60_000;
 const DECISION_INTERVAL_MS = 15 * 60_000;
 const MAX_TARGET_SIZE = 0.12;
+const MAX_TOTAL_TARGET_EXPOSURE = 0.18;
 
 type ManagedPosition = {
   target: number;
@@ -217,6 +219,19 @@ for (;;) {
       const target = Math.round((decision.action === "long" ? size : -size) * 100) / 100;
       if (held.target === target) {
         console.log(`${market}: unchanged target ${target}; keep original protective levels.`);
+        continue;
+      }
+
+      // Cached targets are only an additional cap, never a substitute for
+      // authoritative live-position/equity reconciliation.
+      const exposureGate = evaluateTargetExposure(
+        Object.fromEntries(MARKETS.map(m => [m, positions[m].target])),
+        market,
+        target,
+        { maxMarketExposure: MAX_TARGET_SIZE, maxTotalExposure: MAX_TOTAL_TARGET_EXPOSURE }
+      );
+      if (!exposureGate.allowed) {
+        console.log(`${market}: target blocked by portfolio exposure guard - ${exposureGate.reason} (aggregate=${exposureGate.totalExposure.toFixed(3)}).`);
         continue;
       }
 
