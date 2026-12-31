@@ -12,8 +12,10 @@ function atr(candles: Snapshot["candles"], period = 20): number {
   return sum / period;
 }
 
-const MAX_TARGET_SIZE = 0.12;
-const MAX_STOP_RISK_PER_TRADE = 0.0025; // 0.25% of equity at the planned stop, before gaps/slippage.
+const MIN_TARGET_SIZE = 0.1;
+const MAX_TARGET_SIZE = 0.5;
+// Risk budget remains 0.25% of equity at planned stop, before gaps/slippage.
+const MAX_STOP_RISK_PER_TRADE = 0.0025;
 
 export function sizeAndStops(
   snap: Snapshot, sig: Signal, regime: Regime
@@ -39,13 +41,18 @@ export function sizeAndStops(
       (direction < 0 && !(stop > price && take < price)))
     return { size: 0, stop: 0, take: 0 };
 
-  // Size is an exposure target (not coin quantity). The stop-risk budget is
-  // a second independent cap; portfolio exposure is checked by the arena loop.
   const strengthFactor = Math.max(0.55, Math.min(1, (sig.strength - 0.45) / 0.35));
   const volatilityFactor = atrPct >= 0.008 ? 0.35 : atrPct >= 0.005 ? 0.55 : atrPct >= 0.003 ? 0.75 : 1;
   const regimeFactor = regime === "volatile" ? 0.40 : regime === "ranging" ? 0.60 : 1;
-  const signalSize = (0.035 + strengthFactor * 0.085) * volatilityFactor * regimeFactor;
+  const signalSize = (MIN_TARGET_SIZE + strengthFactor * (MAX_TARGET_SIZE - MIN_TARGET_SIZE))
+    * volatilityFactor * regimeFactor;
   const riskLimitedSize = MAX_STOP_RISK_PER_TRADE / (stopDistance / price);
-  const size = Math.max(0, Math.min(MAX_TARGET_SIZE, signalSize, riskLimitedSize));
+
+  // Never force the 0.1x floor if the stop-risk budget cannot support it.
+  // In that case, skip the entry rather than silently opening a smaller trade.
+  if (!Number.isFinite(riskLimitedSize) || riskLimitedSize < MIN_TARGET_SIZE)
+    return { size: 0, stop: 0, take: 0 };
+
+  const size = Math.max(MIN_TARGET_SIZE, Math.min(MAX_TARGET_SIZE, signalSize, riskLimitedSize));
   return { size: Math.round(size * 1000) / 1000, stop, take };
 }
