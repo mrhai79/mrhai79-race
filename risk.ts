@@ -13,7 +13,7 @@ function atr(candles: Snapshot["candles"], period = 20): number {
 }
 
 // Exposure target cap, not a guaranteed account drawdown or liquidation limit.
-const MAX_TARGET_SIZE = 0.12;
+const MAX_TARGET_SIZE = 1.0;
 
 export function sizeAndStops(snap: Snapshot, sig: Signal, regime: Regime): { size: number; stop: number; take: number } {
   const c = snap.candles;
