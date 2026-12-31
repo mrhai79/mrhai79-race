@@ -19,8 +19,8 @@ const ARENA = process.env.ARENA_URL || "https://elyraprotocol.com/api/arena";
 const MARKETS = ["BTC", "ETH", "SOL"] as const;
 const DECISION_INTERVAL_MS = 15 * 60_000;
 const STATE_PATH = ".elyra/positions.json";
-const MAX_MARKET_EXPOSURE = 0.12;
-const MAX_TOTAL_EXPOSURE = 0.18;
+const MAX_MARKET_EXPOSURE = 0.5;
+const MAX_TOTAL_EXPOSURE = 0.75;
 
 type PositionState = { version: 1; updatedAt: string; positions: Record<string, number> };
 
