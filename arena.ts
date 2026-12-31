@@ -40,16 +40,51 @@ function loadHeld(): Record<string, number> {
 }
 
 function persistHeld(held: Record<string, number>): void {
-  const next: PositionState = { version: 1, updatedAt: new Date().toISOString(), positions: Object.fromEntries(MARKETS.map(market => [market, held[market] ?? 0])) };
+  const next: PositionState = {
+    version: 1,
+    updatedAt: new Date().toISOString(),
+    positions: Object.fromEntries(MARKETS.map(market => [market, held[market] ?? 0]))
+  };
   const tempPath = STATE_PATH + ".tmp";
   writeFileSync(tempPath, JSON.stringify(next, null, 2) + "\n", "utf8");
   renameSync(tempPath, STATE_PATH);
+
   execFileSync("git", ["config", "user.name", "github-actions[bot]"]);
   execFileSync("git", ["config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com"]);
   execFileSync("git", ["add", STATE_PATH]);
-  execFileSync("git", ["commit", "-m", "Persist racer position state"]);
+
+  // Avoid an empty commit when the state did not change.
+  const staged = execFileSync("git", ["diff", "--cached", "--quiet"], { stdio: "ignore" });
+  void staged;
+  try {
+    execFileSync("git", ["commit", "-m", "Persist racer position state"]);
+  } catch (error) {
+    // A clean index means another step already committed the same state.
+    const status = execFileSync("git", ["status", "--porcelain"], { encoding: "utf8" }).trim();
+    if (status) throw error;
+    console.log("Position state already committed; continuing.");
+  }
+
   const branch = process.env.GITHUB_REF_NAME || "main";
-  execFileSync("git", ["push", "origin", `HEAD:${branch}`], { stdio: "inherit" });
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= 4; attempt++) {
+    try {
+      execFileSync("git", ["fetch", "origin", branch], { stdio: "inherit" });
+      try {
+        execFileSync("git", ["rebase", "origin/" + branch], { stdio: "inherit" });
+      } catch (rebaseError) {
+        try { execFileSync("git", ["rebase", "--abort"], { stdio: "ignore" }); } catch {}
+        throw new Error("Position-state rebase conflict. Stopped safely to avoid overwriting another run's position state.");
+      }
+      execFileSync("git", ["push", "origin", "HEAD:" + branch], { stdio: "inherit" });
+      console.log("Position state synchronized to GitHub.");
+      return;
+    } catch (error) {
+      lastError = error;
+      console.log("Git sync attempt " + attempt + "/4 failed; will retry after fetching latest main.");
+    }
+  }
+  throw new Error("Could not synchronize position state after 4 attempts: " + String(lastError));
 }
 
 const held = loadHeld();
