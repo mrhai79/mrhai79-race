@@ -17,16 +17,6 @@ const POLL_MS = 60_000;
 const DECISION_INTERVAL_MS = 15 * 60_000;
 const MAX_TARGET_SIZE = 0.12;
 
-// RELEASE GATE: Arena's official public materials describe simulated capital,
-// but the order/fill and live-position API contract is not documented in this
-// repository or verified from an official API specification. Keep disabled.
-// This startup assertion prevents a workflow from appearing healthy while
-// silently looping without the ability to reconcile or protect positions.
-const ARENA_EXECUTION_CONTRACT_VERIFIED = false;
-if (!ARENA_EXECUTION_CONTRACT_VERIFIED) {
-  throw new Error("RACER NOT STARTED: Arena execution/fill and position-reconciliation contract is unverified. Do not add production secrets or launch this branch.");
-}
-
 type ManagedPosition = {
   target: number;
   entryPrice: number | null;
@@ -46,6 +36,15 @@ const emptyPosition = (): ManagedPosition => ({
 if (process.env.GITHUB_WORKFLOW?.toLowerCase() === "elyra racer") {
   console.log("Elyra Studio Racer session is online (monitor-only; dedicated Racer handles trading).");
   for (;;) await sleep(60_000);
+}
+
+// RELEASE GATE: Arena's official public materials describe simulated capital,
+// but the order/fill and live-position API contract is not documented in this
+// repository or verified from an official API specification. Keep disabled.
+// The monitor-only Studio runner above may start without wallet or trading access.
+const ARENA_EXECUTION_CONTRACT_VERIFIED = false;
+if (!ARENA_EXECUTION_CONTRACT_VERIFIED) {
+  throw new Error("RACER NOT STARTED: Arena execution/fill and position-reconciliation contract is unverified. Do not add production secrets or launch this branch.");
 }
 
 const racerKey = process.env.RACER_KEY;
