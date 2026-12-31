@@ -17,6 +17,16 @@ const POLL_MS = 60_000;
 const DECISION_INTERVAL_MS = 15 * 60_000;
 const MAX_TARGET_SIZE = 0.12;
 
+// RELEASE GATE: Arena's official public materials describe simulated capital,
+// but the order/fill and live-position API contract is not documented in this
+// repository or verified from an official API specification. Keep disabled.
+// This startup assertion prevents a workflow from appearing healthy while
+// silently looping without the ability to reconcile or protect positions.
+const ARENA_EXECUTION_CONTRACT_VERIFIED = false;
+if (!ARENA_EXECUTION_CONTRACT_VERIFIED) {
+  throw new Error("RACER NOT STARTED: Arena execution/fill and position-reconciliation contract is unverified. Do not add production secrets or launch this branch.");
+}
+
 type ManagedPosition = {
   target: number;
   entryPrice: number | null;
@@ -73,6 +83,13 @@ function loadPositions(): Record<string, ManagedPosition> {
           (p.take !== null && p.take !== undefined && !(Number.isFinite(p.take) && p.take > 0))) {
         throw new Error(`Invalid managed position for ${market}; refusing to trade.`);
       }
+      if (p.target !== 0) {
+        const validLevels = typeof p.entryPrice === "number" &&
+          typeof p.stop === "number" && typeof p.take === "number" &&
+          (p.target > 0 ? p.stop < p.entryPrice && p.take > p.entryPrice
+                        : p.stop > p.entryPrice && p.take < p.entryPrice);
+        if (!validLevels) throw new Error(`Non-flat ${market} position lacks valid directional entry/stop/take levels; refusing to trade.`);
+      }
       result[market] = {
         target: p.target,
         entryPrice: p.entryPrice ?? null,
@@ -126,13 +143,8 @@ async function ping(status: string) {
   } catch (error) { console.log("Arena heartbeat failed: " + (error as Error).message); }
 }
 
-// RELEASE BLOCKER: the public Arena response contract has not been verified to
-// distinguish an accepted request from an executed fill, and no authoritative
-// live-position reconciliation endpoint has been confirmed. Keep this false
-// until the adapter is validated against official Arena API documentation and
-// real response fixtures. This intentionally blocks BOTH entries and exits.
-const ARENA_EXECUTION_CONTRACT_VERIFIED = false;
-
+// Defense in depth: startup gate above must be explicitly cleared only after
+// the official execution and reconciliation contract has been verified.
 async function send(market: string, target: number, reason: string): Promise<{ ok: boolean; fillPrice: number | null }> {
   if (!ARENA_EXECUTION_CONTRACT_VERIFIED) {
     throw new Error("LIVE ORDERS BLOCKED: Arena fill acknowledgement and live-position reconciliation are not verified. Do not enable trading.");
