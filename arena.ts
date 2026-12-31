@@ -53,9 +53,6 @@ function persistHeld(held: Record<string, number>): void {
   execFileSync("git", ["config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com"]);
   execFileSync("git", ["add", STATE_PATH]);
 
-  // Avoid an empty commit when the state did not change.
-  const staged = execFileSync("git", ["diff", "--cached", "--quiet"], { stdio: "ignore" });
-  void staged;
   try {
     execFileSync("git", ["commit", "-m", "Persist racer position state"]);
   } catch (error) {
