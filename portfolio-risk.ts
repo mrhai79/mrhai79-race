@@ -49,7 +49,7 @@ export function evaluatePortfolioRisk(
     return blocked("exposures must be a map of market names to finite numeric weights.");
   const limits = [policy.maxMarketExposure, policy.maxTotalExposure,
     policy.maxDailyLossPct, policy.maxDrawdownPct];
-  if (limits.some(v => typeof v !== "number" || !Number.isFinite(v) || v <= 0 || v > 1) ||
+  if (limits.some(v => typeof v !== "number" || !Number.isFinite(v) || v <= 0) || policy.maxMarketExposure > 1 || policy.maxTotalExposure > 3 ||
       !Number.isInteger(policy.maxConsecutiveLosses) || policy.maxConsecutiveLosses < 1)
     return blocked("risk policy thresholds are invalid.");
   const values = Object.values(input.exposures);
@@ -86,7 +86,7 @@ export function evaluateTargetExposure(
       !limits || !Number.isFinite(limits.maxMarketExposure) ||
       !Number.isFinite(limits.maxTotalExposure) ||
       limits.maxMarketExposure <= 0 || limits.maxMarketExposure > 1 ||
-      limits.maxTotalExposure <= 0 || limits.maxTotalExposure > 1 ||
+      limits.maxTotalExposure <= 0 || limits.maxTotalExposure > 3 ||
       Object.values(current).some(v => typeof v !== "number" || !Number.isFinite(v))) {
     return { allowed: false, totalExposure: 0, reason: "Invalid target exposure data or limits." };
   }
