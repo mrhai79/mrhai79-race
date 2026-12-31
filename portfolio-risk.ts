@@ -71,3 +71,33 @@ export function evaluatePortfolioRisk(
     return result("Consecutive-loss circuit breaker triggered.");
   return { allowed: true, totalExposure, dailyLossPct, drawdownPct, reason: "Portfolio risk checks passed." };
 }
+
+
+/** Gate a proposed target using per-Racer target exposures. These are cached
+ * targets, not exchange-reconciled positions; use only as an additional cap. */
+export function evaluateTargetExposure(
+  current: Record<string, number>,
+  market: string,
+  proposedTarget: number,
+  limits: { maxMarketExposure: number; maxTotalExposure: number }
+): { allowed: boolean; totalExposure: number; reason: string } {
+  if (!current || typeof current !== "object" || Array.isArray(current) ||
+      !market || typeof proposedTarget !== "number" || !Number.isFinite(proposedTarget) ||
+      !limits || !Number.isFinite(limits.maxMarketExposure) ||
+      !Number.isFinite(limits.maxTotalExposure) ||
+      limits.maxMarketExposure <= 0 || limits.maxMarketExposure > 1 ||
+      limits.maxTotalExposure <= 0 || limits.maxTotalExposure > 1 ||
+      Object.values(current).some(v => typeof v !== "number" || !Number.isFinite(v))) {
+    return { allowed: false, totalExposure: 0, reason: "Invalid target exposure data or limits." };
+  }
+  if (Math.abs(proposedTarget) > limits.maxMarketExposure) {
+    return { allowed: false, totalExposure: 0, reason: "Per-market target exposure cap exceeded." };
+  }
+  const totalExposure = Object.entries(current).reduce(
+    (sum, [key, value]) => sum + Math.abs(key === market ? proposedTarget : value), 0
+  );
+  if (!Number.isFinite(totalExposure) || totalExposure > limits.maxTotalExposure) {
+    return { allowed: false, totalExposure, reason: "Total target exposure cap exceeded." };
+  }
+  return { allowed: true, totalExposure, reason: "Target exposure checks passed." };
+}
