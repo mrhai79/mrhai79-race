@@ -126,7 +126,17 @@ async function ping(status: string) {
   } catch (error) { console.log("Arena heartbeat failed: " + (error as Error).message); }
 }
 
+// RELEASE BLOCKER: the public Arena response contract has not been verified to
+// distinguish an accepted request from an executed fill, and no authoritative
+// live-position reconciliation endpoint has been confirmed. Keep this false
+// until the adapter is validated against official Arena API documentation and
+// real response fixtures. This intentionally blocks BOTH entries and exits.
+const ARENA_EXECUTION_CONTRACT_VERIFIED = false;
+
 async function send(market: string, target: number, reason: string): Promise<{ ok: boolean; fillPrice: number | null }> {
+  if (!ARENA_EXECUTION_CONTRACT_VERIFIED) {
+    throw new Error("LIVE ORDERS BLOCKED: Arena fill acknowledgement and live-position reconciliation are not verified. Do not enable trading.");
+  }
   const ts = Date.now();
   const message = `Elyra Arena order\nracer: ${me.address.toLowerCase()}\nmarket: ${market}\ntarget: ${target}\nts: ${ts}`;
   const response = await fetch(ARENA, {
@@ -204,11 +214,12 @@ for (;;) {
         if (target === 0) {
           positions[market] = emptyPosition();
         } else {
-          const referencePrice = result.fillPrice ?? latest.c;
-          if (!result.fillPrice) console.log(`${market}: WARNING - fill price unavailable; using last closed 1m close as stop reference.`);
+          if (!result.fillPrice) {
+            throw new Error(`${market}: order acknowledgement has no verified fill price; refusing to create managed position state.`);
+          }
           positions[market] = {
             target,
-            entryPrice: referencePrice,
+            entryPrice: result.fillPrice,
             stop: decision.stop,
             take: decision.take,
             openedAt: new Date().toISOString()
