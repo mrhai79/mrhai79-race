@@ -154,7 +154,7 @@ function stopOrTakeHit(position: ManagedPosition, candle: { h: number; l: number
   return null;
 }
 
-let lastDecisionBucket = -1;
+const lastDecisionBucket: Record<string, number> = Object.fromEntries(MARKETS.map(m => [m, -1]));
 let lastHeartbeat = 0;
 await ping("started");
 
@@ -184,7 +184,8 @@ for (;;) {
       }
 
       const bucket = Math.floor(Date.now() / DECISION_INTERVAL_MS);
-      if (bucket === lastDecisionBucket) continue;
+      if (bucket === lastDecisionBucket[market]) continue;
+      lastDecisionBucket[market] = bucket;
 
       const decision = await decide(marketSnapshot);
       if (decision.action === "flat" || !(decision.size > 0)) {
@@ -224,8 +225,6 @@ for (;;) {
     }
     await sleep(2_000);
   }
-  const bucket = Math.floor(Date.now() / DECISION_INTERVAL_MS);
-  if (bucket !== lastDecisionBucket) lastDecisionBucket = bucket;
   if (Date.now() - lastHeartbeat >= 5 * 60_000) {
     await ping(hadError ? "market loop completed with errors" : "ok");
     lastHeartbeat = Date.now();
