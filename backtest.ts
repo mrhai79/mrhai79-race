@@ -33,7 +33,7 @@ for (let i = 60; i < testCandles.length - 4; i += 3) {
   // Live semantics: flat means no fresh entry; preserve an existing target.
   const requestedPosition = decision.action === "long" ? decision.size :
     decision.action === "short" ? -decision.size : position;
-  const nextPosition = Math.max(-0.12, Math.min(0.12, requestedPosition));
+  const nextPosition = Math.max(-0.5, Math.min(0.5, requestedPosition));
 
   const turnover = Math.abs(nextPosition - position);
   const entryPrice = testCandles[i + 1].o;
