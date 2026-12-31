@@ -14,7 +14,7 @@ function atr(candles: Snapshot["candles"], period = 20): number {
 
 // Team-style independent per-market target ceiling.
 // 1.0x is a hard target cap, not a promise that every signal will use 1.0x.
-const BASE_TARGET = 0.10;
+const BASE_TARGET = 0.20;
 const MAX_TARGET_SIZE = 1.0;
 
 export function sizeAndStops(
@@ -56,7 +56,8 @@ export function sizeAndStops(
     regime === "ranging" ? 0.60 : 1;
 
   const rawSize = BASE_TARGET * convictionFactor * volatilityFactor * regimeFactor;
-  const size = Math.max(0, Math.min(MAX_TARGET_SIZE, rawSize));
+  // A confirmed signal starts at 0.10x; stronger, cleaner setups scale upward.
+  const size = Math.max(0.10, Math.min(MAX_TARGET_SIZE, rawSize));
 
   return { size: Math.round(size * 100) / 100, stop, take };
 }
