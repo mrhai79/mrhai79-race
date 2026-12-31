@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - risk-hardening-20261231
+      - shared-racer-core-20261231
   pull_request:
     branches:
       - main
@@ -23,7 +24,9 @@ jobs:
       - name: Install dependencies
         run: npm install --no-audit --no-fund
       - name: TypeScript compile
-        run: npx tsc --noEmit --target ES2022 --module NodeNext --moduleResolution NodeNext --strict --skipLibCheck arena.ts backtest.ts racer.ts data.ts regime.ts signal.ts risk.ts elyra-sdk/*.ts
+        run: npx tsc --noEmit --target ES2022 --module NodeNext --moduleResolution NodeNext --strict --skipLibCheck arena.ts backtest.ts racer.ts data.ts regime.ts signal.ts risk.ts portfolio-risk.ts elyra-sdk/*.ts
+      - name: Portfolio risk unit tests
+        run: npx tsx portfolio-risk.test.ts
       - name: Backtest BTC
         run: npm run backtest -- BTC
       - name: Backtest ETH
