@@ -146,3 +146,62 @@ Total simulated target changes: 94 → 100 (+6.4%). Returns and risk are mixed; 
 | 2027-01-01T08:39:27.312Z | SOL | 2027-01-01T04:00:00.000Z | flat / hold |
 
 120 closed 4h candles per market. These local snapshots are not three separate Garage practice laps; no order was transmitted. With a recorded legacy SOL target, the new mapping would request zero, subject to Arena acceptance. Eight deterministic tests passed and TypeScript compilation passed. SDK, Agent, workflow and keys unchanged. Live execution and Quality Check score are unverified.
+
+## 2027-01-01 — remove mandatory minimum target
+
+Baseline: `bcd293eb27c08a67f9ea38ede5103b0f3d8d3cce`. This update supersedes
+the minimum and legacy retirement rules in the previous section. The 0.20x
+base and 1.00x absolute per-market cap remain. Existing conviction, ATR
+and regime multipliers are unchanged; secondary entries retain their base
+size cap. A legitimate nonzero target below 0.10x is permitted, rounded to
+0.01x. A neutral signal no longer closes a position merely because it is
+small; secondary entry-only signals hold any established same-direction
+position, regardless of size. Explicit adverse-side and extreme-risk exits
+still apply. The current risk formula is not forced to reach 1.00x.
+
+Same archived Hyperliquid 4h candles, dates, 120-bar history, next-open
+execution and 0.05% one-way cost as above. Both baseline and candidate use
+their own target mapping (including explicit exits). The replay CLI now
+uses the baseline module's exported target mapping when available.
+These are six asset-month replays, not statistically independent results.
+
+| UTC month | Market | Changes old/new | Return % old/new | Max DD % old/new |
+|---|---|---:|---:|---:|
+| 2026-11 | BTC | 20 / 20 | 7.0624 / 7.1714 | 3.3148 / 3.3148 |
+| 2026-11 | ETH | 16 / 16 | 9.1457 / 9.9720 | 1.7664 / 1.7664 |
+| 2026-11 | SOL | 8 / 8 | 5.5045 / 6.2810 | 3.2335 / 2.5213 |
+| 2026-12 | BTC | 17 / 17 | -0.6431 / 0.1036 | 4.4372 / 3.8484 |
+| 2026-12 | ETH | 18 / 18 | -0.6614 / -0.4394 | 4.0284 / 3.5801 |
+| 2026-12 | SOL | 21 / 21 | -1.2005 / -0.9801 | 2.6113 / 2.5189 |
+
+Target changes: 100 -> 100. Return improved in 6/6 samples; drawdown
+decreased in 4/6 and was unchanged in 2/6. Maximum sampled drawdown:
+4.4372% -> 3.8484%. December ETH and SOL remained negative. Historical
+funding, slippage, intrabar stops and actual Arena fills are not modeled.
+This is not independent out-of-sample evidence; no future result guaranteed.
+
+Reproduce using the archived candle files and:
+```sh
+git worktree add --detach ../race-before-no-min bcd293eb27c08a67f9ea38ede5103b0f3d8d3cce
+npm install
+for asset in BTC ETH SOL; do
+  npm run backtest -- "$asset" "market-data/$asset.json" 2026-12-01 2027-01-01
+  BACKTEST_BASELINE_MODULE=../race-before-no-min/racer.ts npm run backtest -- "$asset" "market-data/$asset.json" 2026-12-01 2027-01-01
+done
+```
+Repeat for 2026-11-01 to 2026-12-01.
+
+### Current local practice (public data only)
+
+| Observed UTC | Asset | Last closed candle open UTC | Decision / target from flat |
+|---|---|---|---|
+| 2027-01-01T10:08:43.471Z | BTC | 2027-01-01T04:00:00.000Z | long / 0.2 |
+| 2027-01-01T10:08:44.504Z | ETH | 2027-01-01T04:00:00.000Z | long / 0.2 |
+| 2027-01-01T10:08:43.624Z | SOL | 2027-01-01T04:00:00.000Z | flat / hold |
+
+120 closed 4h candles per market. These are local snapshot checks, not
+Garage laps. No wallet or orders used. Nine deterministic tests passed,
+including a confirmed volatile signal below 0.10x, and TypeScript compile
+passed. SDK, agent, data, signal, regime, Arena driver, workflow and
+persistent position state unchanged. Live activation and Quality Check
+remain to be verified after the next Racer run.
