@@ -1,7 +1,7 @@
 import type { Snapshot } from "./racer.js";
-import type { Regime } from "./regime.js";
+import { marketFeatures, type Regime } from "./regime.js";
 
-export type Signal = { bias: "long" | "short" | "flat"; strength: number; reason: string };
+export type Signal = { bias: "long" | "short" | "flat"; strength: number; entryOnly?: boolean; reason: string };
 
 function ema(values: number[], period: number): number {
   if (values.length < period) return 0;
@@ -36,6 +36,11 @@ export function signal(snap: Snapshot, regime: Regime): Signal {
   const gap = Math.abs(e9 - e21) / price;
   const strengthFor = (value: number) => Math.max(0.50, Math.min(0.86, 0.50 + value * 18 + Math.abs(momentum) * 8));
   const r = rsi(closes);
+  const f = marketFeatures(snap);
+  const atr = f ? f.atrPct * price : 0;
+  const last = c.at(-1)!;
+  const prev = c.at(-2)!;
+  const location = last.h > last.l ? (last.c-last.l)/(last.h-last.l) : 0.5;
   const funding = snap.funding;
   const crowdedLong = Number.isFinite(funding) && (funding as number) > 0.0006;
   const crowdedShort = Number.isFinite(funding) && (funding as number) < -0.0006;
@@ -46,6 +51,15 @@ export function signal(snap: Snapshot, regime: Regime): Signal {
       return { bias: "long", strength: strengthFor(gap), reason: "4h trend LONG: EMA alignment, 12h momentum and RSI=" + r.toFixed(1) };
     if (e9 < e21 && e21 < e50 && price < e9 && momentum < -0.002 && r >= 28 && r <= 49 && !crowdedShort)
       return { bias: "short", strength: strengthFor(gap), reason: "4h trend SHORT: EMA alignment, 12h momentum and RSI=" + r.toFixed(1) };
+    // A slower pullback continuation does not need the same 12h acceleration
+    // as the primary entry: a confirmed directional close near EMA21 suffices.
+    const nearValue = atr > 0 && Math.abs(price-e21) <= 1.6*atr;
+    if (nearValue && e9 > e21 && e21 > e50 && price > e21 &&
+        price > prev.c && location >= 0.55 && r >= 45 && r <= 74 && !crowdedLong)
+      return { bias:"long", strength:0.54, entryOnly:true, reason:"4h pullback continuation LONG: aligned trend and renewed close" };
+    if (nearValue && e9 < e21 && e21 < e50 && price < e21 &&
+        price < prev.c && location <= 0.45 && r >= 26 && r <= 55 && !crowdedShort)
+      return { bias:"short", strength:0.54, entryOnly:true, reason:"4h pullback continuation SHORT: aligned trend and renewed close" };
     return flat("4h trend detected but entry confirmation is absent.");
   }
 
@@ -60,6 +74,17 @@ export function signal(snap: Snapshot, regime: Regime): Signal {
       return { bias: "long", strength: Math.min(0.70, 0.52 + Math.abs(z) * 0.06), reason: "4h range reversal LONG: lower-band stretch, RSI=" + r.toFixed(1) };
     if (z >= 1.45 && r >= 62 && !crowdedShort)
       return { bias: "short", strength: Math.min(0.70, 0.52 + Math.abs(z) * 0.06), reason: "4h range reversal SHORT: upper-band stretch, RSI=" + r.toFixed(1) };
+    // Catch the recovery bar after a stretch, not just the extreme bar itself.
+    const priorSample = closes.slice(-21,-1);
+    const priorMean = priorSample.reduce((a,b)=>a+b,0)/priorSample.length;
+    const priorSd = Math.sqrt(priorSample.reduce((a,b)=>a+(b-priorMean)**2,0)/priorSample.length);
+    const priorZ = priorSd>0 ? (prev.c-priorMean)/priorSd : 0;
+    if (priorZ <= -1.15 && z < -0.35 && z > priorZ && price > prev.c &&
+        location >= 0.55 && r <= 50 && !crowdedLong)
+      return {bias:"long",strength:0.52, entryOnly:true,reason:"4h range recovery LONG after lower-band stretch"};
+    if (priorZ >= 1.15 && z > 0.35 && z < priorZ && price < prev.c &&
+        location <= 0.45 && r >= 50 && !crowdedShort)
+      return {bias:"short",strength:0.52, entryOnly:true,reason:"4h range recovery SHORT after upper-band stretch"};
     return flat("4h range; waiting for price to reach an extreme.");
   }
 
@@ -74,3 +99,4 @@ export function signal(snap: Snapshot, regime: Regime): Signal {
   }
   return flat("Market regime unknown; no entry.");
 }
+

@@ -109,3 +109,40 @@ if required by the Quality Check.
   state were not changed. The only Arena driver change is mapping a deliberate
   exit to target 0 using the existing signed order path. Actual Arena zero
   target execution, new Quality Check score, and weekly results remain unverified.
+
+## 2027-01-01 — cadence and legacy target review
+
+Broader 4h entry routes: directional EMA pullback continuation near EMA21
+and recovery from a recent range stretch. Primary entries remain unchanged.
+Secondary entries may open/reverse or replace an old sub-0.10x target, but do
+not resize an already established same-side target; secondary size is capped
+at the 0.20x base. Confirmed target bounds remain 0.10x to 1.00x per market.
+A validated neutral snapshot retires legacy nonzero targets below 0.10x;
+invalid or missing data does not. Flat without a legacy position remains no-op.
+
+Same historical candles and next-open replay assumptions as above, comparing
+the immediate previous revision e4ce6fd to this revision. Each market/month
+starts flat. Fee: 0.05% per unit of turnover; historical funding, slippage and
+intrabar stop execution are not modelled. Orders are simulated target changes,
+not confirmed Arena fills. Dates UTC.
+
+| Month | Asset | Orders old → new | Return % old → new | Max drawdown % old → new |
+|---|---|---:|---:|---:|
+| 2026-11 | BTC | 19 → 20 | 6.9462 → 7.0624 | 3.3148 → 3.3148 |
+| 2026-11 | ETH | 16 → 16 | 9.1457 → 9.1457 | 1.7664 → 1.7664 |
+| 2026-11 | SOL | 7 → 8 | 5.2350 → 5.5045 | 3.0308 → 3.2335 |
+| 2026-12 | BTC | 15 → 17 | 2.6920 → -0.6431 | 2.0496 → 4.4372 |
+| 2026-12 | ETH | 17 → 18 | -2.5951 → -0.6614 | 5.6539 → 4.0284 |
+| 2026-12 | SOL | 20 → 21 | 0.4198 → -1.2005 | 2.6113 → 2.6113 |
+
+Total simulated target changes: 94 → 100 (+6.4%). Returns and risk are mixed; December BTC and SOL returns deteriorate while ETH improves. December BTC drawdown rises. These samples were consulted during tuning, not independent out-of-sample evidence. The higher cadence is a deliberate trade-off, not a profitability claim.
+
+### Local practice using actual Hyperliquid snapshots
+
+| Observed UTC | Asset | Last closed candle open UTC | Decision / target from flat |
+|---|---|---|---|
+| 2027-01-01T08:39:27.273Z | BTC | 2027-01-01T04:00:00.000Z | long / 0.2 |
+| 2027-01-01T08:39:28.102Z | ETH | 2027-01-01T04:00:00.000Z | long / 0.2 |
+| 2027-01-01T08:39:27.312Z | SOL | 2027-01-01T04:00:00.000Z | flat / hold |
+
+120 closed 4h candles per market. These local snapshots are not three separate Garage practice laps; no order was transmitted. With a recorded legacy SOL target, the new mapping would request zero, subject to Arena acceptance. Eight deterministic tests passed and TypeScript compilation passed. SDK, Agent, workflow and keys unchanged. Live execution and Quality Check score are unverified.

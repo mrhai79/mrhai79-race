@@ -54,3 +54,21 @@ test("confirmed sizing remains bounded, flat sizing is zero, and stop/take direc
   assert.equal(sizeAndStops(snap,{bias:"flat",strength:0,reason:"test"},"trending").size,0);
   assert.equal(targetForDecision({...neutral,action:"short",size:2}),-1);
 });
+
+test("legacy position is retired only on validated neutral decision; normal positions hold", async()=>{
+  const d=await decide({...snap,asset:"SOL"});
+  assert.equal(d.action,"flat");
+  assert.equal(targetForDecision(d,0.04),0);
+  assert.equal(targetForDecision(d,-0.05),0);
+  assert.equal(targetForDecision(d,0.10),null);
+  assert.equal(targetForDecision(d,0),null);
+  assert.equal(targetForDecision(await decide({...snap,interval:"5m"}),0.04),null);
+});
+test("secondary confirmation can reverse or enter; never resize same-side established exposure",()=>{
+  const d:Decision={...neutral,action:"long",size:0.2,entryOnly:true};
+  assert.equal(targetForDecision(d,0),0.2);
+  assert.equal(targetForDecision(d,0.05),0.2);
+  assert.equal(targetForDecision(d,-0.04),0.2);
+  assert.equal(targetForDecision(d,0.20),null);
+  assert.equal(targetForDecision({...d,exitSide:"short"},-0.20),0.20);
+});

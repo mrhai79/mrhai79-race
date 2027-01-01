@@ -54,7 +54,7 @@ export function sizeAndStops(
     regime === "ranging" ? 0.60 : 1;
 
   const rawSize = BASE_TARGET * convictionFactor * volatilityFactor * regimeFactor;
-  const size = Math.max(MIN_TARGET_SIZE, Math.min(MAX_TARGET_SIZE, rawSize));
+  const size = Math.max(MIN_TARGET_SIZE, Math.min(sig.entryOnly ? BASE_TARGET : MAX_TARGET_SIZE, rawSize));
 
   return { size: Math.round(size * 100) / 100, stop, take };
 }
