@@ -12,10 +12,8 @@ function atr(candles: Snapshot["candles"], period = 20): number {
   return sum / period;
 }
 
-// Restore the prior team-style configuration: 0.20x base, 0.10x
-// minimum for a confirmed signal, and 1.00x per-market target cap.
+// Keep 0.20x base and 1.00x cap; allow volatility-scaled targets below 0.10x.
 const BASE_TARGET = 0.20;
-const MIN_TARGET_SIZE = 0.10;
 const MAX_TARGET_SIZE = 1.0;
 
 export function sizeAndStops(
@@ -54,7 +52,7 @@ export function sizeAndStops(
     regime === "ranging" ? 0.60 : 1;
 
   const rawSize = BASE_TARGET * convictionFactor * volatilityFactor * regimeFactor;
-  const size = Math.max(MIN_TARGET_SIZE, Math.min(sig.entryOnly ? BASE_TARGET : MAX_TARGET_SIZE, rawSize));
+  const size = Math.max(0, Math.min(sig.entryOnly ? BASE_TARGET : MAX_TARGET_SIZE, rawSize));
 
   return { size: Math.round(size * 100) / 100, stop, take };
 }

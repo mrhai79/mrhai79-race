@@ -52,10 +52,11 @@ if (process.argv[1]?.endsWith("backtest.ts")) {
   const feeRate = Number(process.env.BACKTEST_FEE_RATE ?? "0.0005");
   if (![start,end,feeRate].every(Number.isFinite) || start >= end || feeRate < 0 || feeRate > 0.01) throw new Error("Invalid replay parameters.");
   const baseline = process.env.BACKTEST_BASELINE_MODULE;
-  const result = baseline
-    ? await replay(asset,all,start,end,feeRate,
-        (await import(pathToFileURL(resolve(baseline)).href)).decide,
-        d => d.action === "flat" ? null : Math.round(d.size * (d.action === "long" ? 100 : -100)) / 100)
+  const baselineModule = baseline ? await import(pathToFileURL(resolve(baseline)).href) : undefined;
+  const result = baselineModule
+    ? await replay(asset,all,start,end,feeRate,baselineModule.decide,
+        baselineModule.targetForDecision ??
+          ((d: Decision) => d.action === "flat" ? null : Math.round(d.size * (d.action === "long" ? 100 : -100)) / 100))
     : await replay(asset,all,start,end,feeRate);
   console.log(JSON.stringify({start:new Date(start).toISOString(),end:new Date(end).toISOString(),...result},null,2));
 }

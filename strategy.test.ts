@@ -46,7 +46,7 @@ test("confirmed sizing remains bounded, flat sizing is zero, and stop/take direc
   for(const bias of ["long","short"] as const) for(const regime of ["trending","ranging","volatile"] as const) {
     for(const strength of [0,0.5,0.9,1]) {
       const sized=sizeAndStops(snap,{bias,strength,reason:"test"},regime);
-      assert.ok(sized.size>=0.1&&sized.size<=1);
+      assert.ok(sized.size>0&&sized.size<=1);
       const p=snap.candles.at(-1)!.c;
       assert.ok(bias==="long"?sized.stop<p&&sized.take>p:sized.stop>p&&sized.take<p);
     }
@@ -55,11 +55,11 @@ test("confirmed sizing remains bounded, flat sizing is zero, and stop/take direc
   assert.equal(targetForDecision({...neutral,action:"short",size:2}),-1);
 });
 
-test("legacy position is retired only on validated neutral decision; normal positions hold", async()=>{
+test("neutral holds valid small and normal targets; explicit exits still close", async()=>{
   const d=await decide({...snap,asset:"SOL"});
   assert.equal(d.action,"flat");
-  assert.equal(targetForDecision(d,0.04),0);
-  assert.equal(targetForDecision(d,-0.05),0);
+  assert.equal(targetForDecision(d,0.04),null);
+  assert.equal(targetForDecision(d,-0.05),null);
   assert.equal(targetForDecision(d,0.10),null);
   assert.equal(targetForDecision(d,0),null);
   assert.equal(targetForDecision(await decide({...snap,interval:"5m"}),0.04),null);
@@ -67,8 +67,18 @@ test("legacy position is retired only on validated neutral decision; normal posi
 test("secondary confirmation can reverse or enter; never resize same-side established exposure",()=>{
   const d:Decision={...neutral,action:"long",size:0.2,entryOnly:true};
   assert.equal(targetForDecision(d,0),0.2);
-  assert.equal(targetForDecision(d,0.05),0.2);
+  assert.equal(targetForDecision(d,0.05),null);
   assert.equal(targetForDecision(d,-0.04),0.2);
   assert.equal(targetForDecision(d,0.20),null);
   assert.equal(targetForDecision({...d,exitSide:"short"},-0.20),0.20);
+});
+
+
+test("confirmed volatile signal can produce a sub-0.10x target",()=>{
+  const wide={...snap,candles:make().map(c=>({...c,h:Math.max(c.o,c.c)*1.012,l:Math.min(c.o,c.c)*0.988}))};
+  const r=sizeAndStops(wide,{bias:"long",strength:0.56,reason:"test"},"volatile");
+  assert.ok(r.size>=0.01&&r.size<0.1);
+  assert.equal(targetForDecision({...neutral,action:"long",size:r.size}),r.size);
+  assert.equal(targetForDecision({...neutral,exit:true},r.size),0);
+  assert.equal(targetForDecision({...neutral,exitSide:"long"},r.size),0);
 });

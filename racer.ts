@@ -4,7 +4,7 @@ import { sizeAndStops } from "./risk.js";
 
 export type Candle = { t: number; o: number; h: number; l: number; c: number; v: number };
 export type Snapshot = { asset: string; interval: string; candles: Candle[]; funding?: number; openInterest?: number };
-export type Decision = { action: "long" | "short" | "flat"; size: number; stop: number | null; take: number | null; reason: string; entryOnly?: boolean; retireLegacy?: boolean; exit?: boolean; exitSide?: "long" | "short" };
+export type Decision = { action: "long" | "short" | "flat"; size: number; stop: number | null; take: number | null; reason: string; entryOnly?: boolean; exit?: boolean; exitSide?: "long" | "short" };
 
 export function parseSnapshot(text: string): Snapshot {
   const start = text.indexOf("{");
@@ -29,10 +29,9 @@ export async function decide(snap: Snapshot): Promise<Decision> {
     // Only exit a held position whose direction is contradicted by efficient
     // adverse travel; modest or noisy movement does not force a rebalance.
     if (adverseSide) {
-      return { ...flat(sig.reason + " | adverse path exit: " + adverseSide), exitSide: adverseSide, retireLegacy: true };
+      return { ...flat(sig.reason + " | adverse path exit: " + adverseSide), exitSide: adverseSide };
     }
-    // Old sub-minimum targets are not carried indefinitely without confirmation.
-    return { ...flat(sig.reason + " | legacy target review"), retireLegacy: true };
+    return flat(sig.reason);
   }
   const risk = sizeAndStops(snap, sig, regime);
   if (risk.size <= 0) return flat("Risk filter blocked this entry.", true);
@@ -43,9 +42,8 @@ export async function decide(snap: Snapshot): Promise<Decision> {
 // null means no action (missing/invalid data); zero is an intentional exit.
 export function targetForDecision(decision: Decision, held = 0): number | null {
   const adverse = (decision.exitSide === "long" && held > 0) || (decision.exitSide === "short" && held < 0);
-  const legacy = Math.abs(held) > 0 && Math.abs(held) < 0.10;
-  if (decision.action === "flat") return decision.exit || adverse || (decision.retireLegacy && legacy) ? 0 : null;
-  if (decision.entryOnly && Math.abs(held) >= 0.10 && ((decision.action === "long" && held > 0) || (decision.action === "short" && held < 0))) return adverse ? 0 : null;
+  if (decision.action === "flat") return decision.exit || adverse ? 0 : null;
+  if (decision.entryOnly && ((decision.action === "long" && held > 0) || (decision.action === "short" && held < 0))) return adverse ? 0 : null;
   if (!(decision.size > 0) || !Number.isFinite(decision.size)) return null;
   return Math.round(Math.min(1, decision.size) * (decision.action === "long" ? 100 : -100)) / 100;
 }
