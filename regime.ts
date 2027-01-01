@@ -1,6 +1,25 @@
 import type { Snapshot } from "./racer.js";
 
 export type Regime = "trending" | "ranging" | "volatile" | "unknown";
+export const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
+
+export function marketFeatures(snap: Snapshot) {
+  const c = snap.candles;
+  if (snap.interval !== "4h" || c.length < 55) return null;
+  const t = c.slice(-20).map((x, i) => {
+    const prev = c[c.length - 21 + i].c;
+    return Math.max(x.h - x.l, Math.abs(x.h - prev), Math.abs(x.l - prev));
+  });
+  const price = c.at(-1)!.c;
+  const atr = mean(t);
+  const path = c.slice(-19).map(x => x.c);
+  const displacement = path.at(-1)! - path[0];
+  const distance = path.slice(1).reduce((sum, x, i) => sum + Math.abs(x - path[i]), 0);
+  const efficiency = distance > 0 ? Math.abs(displacement) / distance : 0;
+  const impulse = displacement / atr;
+  if (!Number.isFinite(atr) || atr <= 0 || !Number.isFinite(price) || price <= 0) return null;
+  return { efficiency, impulse, atrPct: atr / price };
+}
 
 function ema(values: number[], period: number): number {
   if (values.length < period) return 0;
@@ -38,3 +57,4 @@ export function regimeOf(snap: Snapshot): Regime {
   const alignedDown = ema9 < ema21 && ema21 < ema50;
   return alignedUp || alignedDown ? "trending" : "ranging";
 }
+

@@ -4,7 +4,7 @@
  */
 import { account, signMessage } from "./elyra-sdk/eth.js";
 import { snapshot } from "./data.js";
-import { decide } from "./racer.js";
+import { decide, targetForDecision } from "./racer.js";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 
@@ -120,12 +120,12 @@ for (;;) {
       console.log("Checking " + market + "...");
       const marketSnapshot = await snapshot(market, TIMEFRAME);
       const decision = await decide(marketSnapshot);
-      if (decision.action === "flat" || !(decision.size > 0)) {
+      const target = targetForDecision(decision, held[market]);
+      if (target === null) {
         console.log(`${market}: HOLD - ${decision.reason}`);
         continue;
       }
-      const size = Math.max(0, Math.min(1.0, Number(decision.size) || 0));
-      const target = Math.round((decision.action === "long" ? size : -size) * 100) / 100;
+      const size = Math.abs(target);
       console.log(`${market}: signal=${decision.action}, size=${size}, target=${target}, reason=${decision.reason}`);
       if (held[market] === target) { console.log(market + ": unchanged, no order needed."); continue; }
       if (await send(market, target, decision.reason)) {
@@ -144,3 +144,4 @@ for (;;) {
   console.log(`Next market check in ${EVERY_MINUTES} minutes.`);
   await sleep(EVERY_MINUTES * 60_000);
 }
+

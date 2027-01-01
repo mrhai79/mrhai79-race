@@ -1,10 +1,10 @@
-import { regimeOf } from "./regime.js";
+import { regimeOf, marketFeatures } from "./regime.js";
 import { signal } from "./signal.js";
 import { sizeAndStops } from "./risk.js";
 
 export type Candle = { t: number; o: number; h: number; l: number; c: number; v: number };
 export type Snapshot = { asset: string; interval: string; candles: Candle[]; funding?: number; openInterest?: number };
-export type Decision = { action: "long" | "short" | "flat"; size: number; stop: number | null; take: number | null; reason: string };
+export type Decision = { action: "long" | "short" | "flat"; size: number; stop: number | null; take: number | null; reason: string; exit?: boolean; exitSide?: "long" | "short" };
 
 export function parseSnapshot(text: string): Snapshot {
   const start = text.indexOf("{");
@@ -14,15 +14,34 @@ export function parseSnapshot(text: string): Snapshot {
 }
 
 export async function decide(snap: Snapshot): Promise<Decision> {
-  const flat = (reason: string): Decision => ({ action: "flat", size: 0, stop: null, take: null, reason });
+  const flat = (reason: string, exit = false): Decision => ({ action: "flat", size: 0, stop: null, take: null, reason, exit });
   if (snap.interval !== "4h") return flat("Strategy requires 4-hour candles.");
   if (snap.candles.length < 55) return flat("Not enough closed 4-hour candles (need 55).");
-  const valid = snap.candles.every(c => [c.t, c.o, c.h, c.l, c.c, c.v].every(Number.isFinite) && c.o > 0 && c.h > 0 && c.l > 0 && c.c > 0 && c.h >= c.l && c.v >= 0);
-  if (!valid) return flat("Invalid candle data; staying flat.");
+  const valid = snap.candles.every(c => [c.t, c.o, c.h, c.l, c.c, c.v].every(Number.isFinite) && c.o > 0 && c.h > 0 && c.l > 0 && c.c > 0 && c.h >= Math.max(c.o, c.c) && c.l <= Math.min(c.o, c.c) && c.v >= 0);
+  if (!valid || snap.candles.some((c, i) => i > 0 && c.t <= snap.candles[i - 1].t)) return flat("Invalid candle data; staying flat.");
   const regime = regimeOf(snap);
   const sig = signal(snap, regime);
-  if (sig.bias === "flat") return flat(sig.reason);
+  if (sig.bias === "flat") {
+    const f = marketFeatures(snap);
+    if (!f || regime === "unknown") return flat(sig.reason);
+    if (f.atrPct >= 0.035) return flat("Extreme true range: exit existing exposure.", true);
+    // Only exit a held position whose direction is contradicted by efficient
+    // adverse travel; modest or noisy movement does not force a rebalance.
+    if ((snap.asset === "BTC" || snap.asset === "ETH") && f.efficiency >= 0.45 && Math.abs(f.impulse) >= 2.5) {
+      const exitSide = f.impulse > 0 ? "short" : "long";
+      return { ...flat(sig.reason + " | adverse path exit: " + exitSide), exitSide };
+    }
+    return flat(sig.reason);
+  }
   const risk = sizeAndStops(snap, sig, regime);
-  if (risk.size <= 0) return flat("Risk filter blocked this entry.");
+  if (risk.size <= 0) return flat("Risk filter blocked this entry.", true);
   return { action: sig.bias, ...risk, reason: sig.reason + " | regime=" + regime + " | strength=" + sig.strength.toFixed(2) };
+}
+
+
+// null means no action (missing/invalid data); zero is an intentional exit.
+export function targetForDecision(decision: Decision, held = 0): number | null {
+  if (decision.action === "flat") return decision.exit || (decision.exitSide === "long" && held > 0) || (decision.exitSide === "short" && held < 0) ? 0 : null;
+  if (!(decision.size > 0) || !Number.isFinite(decision.size)) return null;
+  return Math.round(Math.min(1, decision.size) * (decision.action === "long" ? 100 : -100)) / 100;
 }

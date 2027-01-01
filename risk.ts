@@ -24,7 +24,7 @@ export function sizeAndStops(
   regime: Regime
 ): { size: number; stop: number; take: number } {
   const c = snap.candles;
-  if (snap.interval !== "4h" || c.length < 21 || regime === "unknown") {
+  if (sig.bias === "flat" || !Number.isFinite(sig.strength) || snap.interval !== "4h" || c.length < 21 || regime === "unknown") {
     return { size: 0, stop: 0, take: 0 };
   }
 
@@ -58,3 +58,4 @@ export function sizeAndStops(
 
   return { size: Math.round(size * 100) / 100, stop, take };
 }
+

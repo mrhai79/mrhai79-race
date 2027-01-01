@@ -1,88 +1,61 @@
-/*
- * 15-minute walk-forward replay using closed 5-minute candles.
- * A signal is calculated at candle i close, filled at candle i+1 open,
- * and held until the next rebalance at candle i+4 open.
- *
- * Research approximation only: no historical funding, real Arena fills,
- * variable fees, slippage, liquidation, or exchange-enforced stops.
+/* 4h walk-forward replay; no keys or Arena orders.
+ * Signals use only closed bars; target applies at the next open.
+ * Flat/exit and hold use the same mapping as arena.ts.
+ * Approximation: target exposure is applied per 4h interval with fixed
+ * one-way turnover cost; no funding, slippage, or intrabar stops.
  */
+import { readFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
+import { resolve } from "node:path";
 import { candles } from "./data.js";
-import { decide } from "./racer.js";
+import { decide, targetForDecision, type Candle, type Decision, type Snapshot } from "./racer.js";
 
-const asset = process.argv[2] ?? "BTC";
-const all = await candles(asset, "5m", 14);
-if (all.length < 100) {
-  throw new Error("Not enough 5m history for " + asset + ": " + all.length);
-}
-
-const split = Math.floor(all.length * 0.7);
-const testCandles = all.slice(split);
-const feeRate = Number(process.env.BACKTEST_FEE_RATE ?? "0.0001");
-if (!Number.isFinite(feeRate) || feeRate < 0 || feeRate > 0.01) {
-  throw new Error("BACKTEST_FEE_RATE must be between 0 and 0.01.");
-}
-
-let equity = 1;
-let peak = 1;
-let worstDrawdown = 0;
-let position = 0;
-let activePeriods = 0;
-let profitablePeriods = 0;
-let rebalances = 0;
-
-function recordDrawdown() {
-  peak = Math.max(peak, equity);
-  worstDrawdown = Math.max(worstDrawdown, (peak - equity) / peak);
-}
-
-// Each rebalance is 3 x 5-minute candles apart.
-// The newly calculated target starts at the next candle open, not retroactively.
-for (let i = 60; i < testCandles.length - 4; i += 3) {
-  const history = testCandles.slice(i - 60, i + 1);
-  const decision = await decide({ asset, interval: "5m", candles: history });
-  const nextPosition = decision.action === "long" ? decision.size :
-    decision.action === "short" ? -decision.size : 0;
-
-  const turnover = Math.abs(nextPosition - position);
-  const entryPrice = testCandles[i + 1].o;
-  const exitPrice = testCandles[i + 4].o;
-  if (!(entryPrice > 0) || !(exitPrice > 0)) {
-    throw new Error("Invalid execution price in replay.");
+export async function replay(asset: string, all: Candle[], start: number, end: number,
+  feeRate: number, decisionFn: (snap: Snapshot) => Promise<Decision> = decide,
+  targetFn: (d: Decision, held: number) => number | null = targetForDecision) {
+  if (all.length < 56 || all.some((c, i) => ![c.t,c.o,c.h,c.l,c.c,c.v].every(Number.isFinite) ||
+      c.l <= 0 || c.h < Math.max(c.o,c.c) || c.l > Math.min(c.o,c.c) ||
+      c.v < 0 || (i > 0 && c.t - all[i-1].t !== 14_400_000))) throw new Error("Invalid or non-contiguous 4h OHLCV.");
+  let equity = 1, peak = 1, drawdown = 0, pos = 0, previous = 0, active = 0, wins = 0, orders = 0, periods = 0, turnover = 0;
+  let longs = 0, shorts = 0, exits = 0;
+  const mark = () => { peak = Math.max(peak,equity); drawdown = Math.max(drawdown, 1-equity/peak); };
+  for (let i = 55; i < all.length; i++) {
+    const bar = all[i];
+    if (bar.t < start || bar.t + 14_400_000 > end) continue;
+    const history = all.slice(Math.max(0,i-120),i);
+    const d = await decisionFn({asset,interval:"4h",candles:history});
+    const next = targetFn(d, pos);
+    previous = pos;
+    if (next !== null) pos = next;
+    const change = Math.abs(pos-previous);
+    if (change > 1e-10) {orders++; turnover += change; if (pos > 0) longs++; else if (pos < 0) shorts++; else exits++;}
+    const exitPrice = all[i+1]?.t === bar.t + 14_400_000 && all[i+1].t < end ? all[i+1].o : bar.c;
+    const net = pos*(exitPrice/bar.o-1) - feeRate*change;
+    equity *= Math.max(0,1+net);
+    mark(); periods++;
+    if (pos !== 0) {active++; if (net > 0) wins++;}
   }
-
-  const priceChange = (exitPrice - entryPrice) / entryPrice;
-  const netReturn = nextPosition * priceChange - feeRate * turnover;
-  equity *= Math.max(0, 1 + netReturn);
-
-  if (turnover > 0) rebalances++;
-  if (nextPosition !== 0) {
-    activePeriods++;
-    if (netReturn > 0) profitablePeriods++;
-  }
-
-  position = nextPosition;
-  recordDrawdown();
+  if (pos !== 0) {equity *= 1-feeRate*Math.abs(pos); turnover += Math.abs(pos); mark();}
+  if (!periods) throw new Error("No replay periods within the specified dates.");
+  return {asset, periods, orders, longs, shorts, exits, active, profitableActive: wins, turnover: +turnover.toFixed(4),
+    returnPct: +((equity-1)*100).toFixed(4), maxDrawdownPct: +(drawdown*100).toFixed(4), feeRate};
 }
 
-// Mark the final open position to the last close and charge a closing fee.
-const last = testCandles[testCandles.length - 1];
-if (position !== 0 && last.o > 0 && last.c > 0) {
-  const finalReturn = position * ((last.c - last.o) / last.o) -
-    feeRate * Math.abs(position);
-  equity *= Math.max(0, 1 + finalReturn);
-  recordDrawdown();
+if (process.argv[1]?.endsWith("backtest.ts")) {
+  const asset = process.argv[2] ?? "BTC";
+  const file = process.argv[3];
+  const all: Candle[] = file
+    ? JSON.parse(readFileSync(file,"utf8")).map((x: Candle) => ({t:+x.t,o:+x.o,h:+x.h,l:+x.l,c:+x.c,v:+x.v}))
+    : await candles(asset,"4h",90);
+  const end = process.argv[5] ? Date.parse(process.argv[5]) : all.at(-1)!.t+14_400_000;
+  const start = process.argv[4] ? Date.parse(process.argv[4]) : all[Math.max(55,Math.floor(all.length*0.7))].t;
+  const feeRate = Number(process.env.BACKTEST_FEE_RATE ?? "0.0005");
+  if (![start,end,feeRate].every(Number.isFinite) || start >= end || feeRate < 0 || feeRate > 0.01) throw new Error("Invalid replay parameters.");
+  const baseline = process.env.BACKTEST_BASELINE_MODULE;
+  const result = baseline
+    ? await replay(asset,all,start,end,feeRate,
+        (await import(pathToFileURL(resolve(baseline)).href)).decide,
+        d => d.action === "flat" ? null : Math.round(d.size * (d.action === "long" ? 100 : -100)) / 100)
+    : await replay(asset,all,start,end,feeRate);
+  console.log(JSON.stringify({start:new Date(start).toISOString(),end:new Date(end).toISOString(),...result},null,2));
 }
-
-const winRate = activePeriods
-  ? (profitablePeriods / activePeriods * 100).toFixed(1)
-  : "0.0";
-
-console.log(
-  asset + " | test candles: " + testCandles.length +
-  " | rebalances: " + rebalances +
-  " | active periods: " + activePeriods +
-  " | profitable periods: " + winRate + "%" +
-  " | assumed one-way fee: " + (feeRate * 100).toFixed(3) + "%" +
-  " | return: " + ((equity - 1) * 100).toFixed(2) + "%" +
-  " | max drawdown: " + (worstDrawdown * 100).toFixed(2) + "%"
-);

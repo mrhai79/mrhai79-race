@@ -1,4 +1,111 @@
-# Results
+# Racer results — 2027-01-01 (UTC)
 
-TODO(elyra): paste the output of your backtests and practice laps here, with the date and the version.
-Keep the numbers: they are your agent's track record.
+Version: adverse-path exit research update; baseline commit
+`f16b8fc0551835837a8cd1aa0234ebf6458cc72d`. These are offline results,
+not Arena fills or Garage lap submissions.
+
+## Strategy and rationale
+
+The existing 4h EMA/RSI/regime entry rules and base 0.20x, eligible
+minimum 0.10x, cap 1.00x per market remain unchanged. An ordinary neutral
+decision holds the existing target. BTC and ETH now permit a side-specific
+exit if the 18-bar signed displacement is at least 2.5 ATR(20) and path
+efficiency (absolute net displacement / total absolute close changes) is
+at least 0.45 against the held side, with no fresh entry signal. Across
+all markets, ATR/price >= 3.5% or a confirmed entry blocked by the risk
+filter closes exposure rather than holding indefinitely. Missing/invalid
+data holds the current target. SOL does not use the ordinary adverse-path
+exit because exploratory results were weaker.
+
+The first trial replaced entries with path efficiency and auction rejection;
+it reduced December drawdowns but lost more return. Subsequent variants
+were evaluated on November/December samples and the final variant retains
+the original entries, changing actual position management rather than
+renaming code or merely tuning entry indicators. The selection used these
+samples, so November/December are NOT an untouched out-of-sample test.
+October 15–31 was checked separately after selection; it showed no change.
+
+## Historical replay (Hyperliquid 4h OHLCV)
+
+Public endpoint: POST https://api.hyperliquid.xyz/info, type
+`candleSnapshot`, coins BTC/ETH/SOL, interval 4h, startTime
+1790812800000, endTime 1798761600000. Retrieved 2027-01-01.
+Each response contained 553 contiguous candles; the candle starting at
+2027-01-01 00:00 UTC is excluded from evaluation. Up to 120 earlier bars
+are used as history, never future data. All periods start flat independently.
+
+Signals at close, fill next open, mark to next open (final interval to
+close); 0.05% assumed one-way fee on target changes, plus final closing fee.
+Exposure-return approximation per interval, not a full exchange simulator.
+No historical funding, slippage, intrabar stops, actual fills or liquidation
+model. Stop/take fields are informational in the current Arena integration.
+Drawdown is measured at replay marks, not intrabar. Orders are target
+changes, including exits, not necessarily Arena-counted trades.
+
+| UTC period (end exclusive) | Market | Bars | Old return % | New return % | Old max DD % | New max DD % | Old orders | New orders | New exits |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Oct 15–Nov 1 | BTC | 102 | -0.9990 | -0.9990 | 2.5106 | 2.5106 | 20 | 20 | 0 |
+| Oct 15–Nov 1 | ETH | 102 | 1.0653 | 1.0653 | 2.1750 | 2.1750 | 19 | 19 | 0 |
+| Oct 15–Nov 1 | SOL | 102 | 1.2011 | 1.2011 | 1.6849 | 1.6849 | 16 | 16 | 0 |
+| Nov 1–Dec 1 | BTC | 180 | 6.9462 | 6.9462 | 3.3148 | 3.3148 | 19 | 19 | 0 |
+| Nov 1–Dec 1 | ETH | 180 | 9.1457 | 9.1457 | 1.7664 | 1.7664 | 16 | 16 | 0 |
+| Nov 1–Dec 1 | SOL | 180 | 5.2350 | 5.2350 | 3.0308 | 3.0308 | 7 | 7 | 0 |
+| Dec 1–Jan 1 | BTC | 186 | 2.6900 | 2.6920 | 5.0972 | 2.0496 | 12 | 15 | 3 |
+| Dec 1–Jan 1 | ETH | 186 | -3.4167 | -2.5951 | 7.2533 | 5.6539 | 16 | 17 | 1 |
+| Dec 1–Jan 1 | SOL | 186 | 1.5942 | 0.4198 | 2.6113 | 2.6113 | 18 | 20 | 1 |
+
+December results: BTC and ETH drawdown improved, ETH still lost money,
+and SOL gave up return with no drawdown benefit. Active bars old/new:
+BTC 183/139, ETH 185/157, SOL 172/132. The result is not a guarantee of
+future profits or race eligibility. Further forward testing is required.
+
+Raw response SHA-256:
+- BTC: df6560960853ddc29e52de09287b00e2abfe9a343d6976c5f1a5a8f51b8ac6de
+- ETH: 6138e8dcc38792ec76f532032e1aa5b89f4346372019255845124c15aecd2efc
+- SOL: aa4a1cf2c2ea865a0d652b24704c3fea9abd454a8a8b7f338ca0ade16e11b1bd
+
+Reproduce from repository root (requires Node/tsx and public data access):
+```sh
+mkdir -p market-data
+for asset in BTC ETH SOL; do
+  curl -fsS https://api.hyperliquid.xyz/info -H 'Content-Type: application/json' \
+    -d "{\"type\":\"candleSnapshot\",\"req\":{\"coin\":\"$asset\",\"interval\":\"4h\",\"startTime\":1790812800000,\"endTime\":1798761600000}}" > "market-data/$asset.json"
+done
+git worktree add --detach ../race-baseline f16b8fc0551835837a8cd1aa0234ebf6458cc72d
+npm install
+for asset in BTC ETH SOL; do
+  npm run backtest -- "$asset" "market-data/$asset.json" 2026-12-01 2027-01-01
+  BACKTEST_BASELINE_MODULE=../race-baseline/racer.ts npm run backtest -- "$asset" "market-data/$asset.json" 2026-12-01 2027-01-01
+done
+```
+Repeat with 2026-11-01/2026-12-01 or 2026-10-15/2026-11-01.
+Historical API retention may change; compare checksums where available.
+
+## Local practice, actual current snapshots
+
+Ran against Hyperliquid without wallet or Arena interaction. Each snapshot
+had 120 closed 4h candles; last candle opened 2027-01-01 00:00 UTC.
+The three markets were sampled at nearly the same time, not three
+different Garage laps or three independent time windows.
+
+| UTC observed | Market | Funding (fraction) | Decision | Target | Reason |
+|---|---|---:|---|---|---|
+| 07:48:12.206 | BTC | 0.0000125 | flat (hold) | none | Trend lacks entry confirmation |
+| 07:48:12.090 | ETH | -0.0000050401 | flat (hold) | none | Trend lacks entry confirmation |
+| 07:48:12.689 | SOL | 0.0000125 | flat (hold) | none | Range waiting for extreme |
+
+These are three local runs, not Arena practice credit. No trade was sent.
+The user must run actual Garage practice and submit the returned evidence
+if required by the Quality Check.
+
+## Verification
+
+- TypeScript compile check of Racer, SDK, practice, replay and strategy tests: passed.
+- Six deterministic automated tests passed: invalid interval/OHLC; missing
+  history/unordered bars; hold versus exit; upward/downward path; BTC adverse
+  side exit versus SOL; sizing bounds and stops. Synthetic fixtures are
+  correctness checks only, not trading evidence.
+- The live signature/payload, SDK, Agent files, workflows, keys, and position
+  state were not changed. The only Arena driver change is mapping a deliberate
+  exit to target 0 using the existing signed order path. Actual Arena zero
+  target execution, new Quality Check score, and weekly results remain unverified.
