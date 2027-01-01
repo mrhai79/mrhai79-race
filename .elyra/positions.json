@@ -1,9 +1,9 @@
 {
   "version": 1,
-  "updatedAt": "2027-01-01T08:42:11.319Z",
+  "updatedAt": "2027-01-01T08:43:15.750Z",
   "positions": {
     "BTC": 0.2,
     "ETH": 0.2,
-    "SOL": -0.04
+    "SOL": 0
   }
 }
