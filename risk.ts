@@ -12,9 +12,10 @@ function atr(candles: Snapshot["candles"], period = 20): number {
   return sum / period;
 }
 
-// Restore the team's sizing baseline: 0.20x base and 1.00x per-market hard cap.
+// Restore the prior team-style configuration: 0.20x base, 0.10x
+// minimum for a confirmed signal, and 1.00x per-market target cap.
 const BASE_TARGET = 0.20;
-const MIN_TARGET_SIZE = 0.20;
+const MIN_TARGET_SIZE = 0.10;
 const MAX_TARGET_SIZE = 1.0;
 
 export function sizeAndStops(
@@ -34,7 +35,6 @@ export function sizeAndStops(
   }
 
   const atrPct = a / price;
-  // Avoid opening new exposure in extreme volatility.
   if (atrPct >= 0.035) return { size: 0, stop: 0, take: 0 };
 
   const direction = sig.bias === "long" ? 1 : -1;
@@ -43,8 +43,6 @@ export function sizeAndStops(
   const stop = price - direction * a * stopMultiple;
   const take = price + direction * a * takeMultiple;
 
-  // Begin from the team's 0.20x baseline; scale up for conviction,
-  // then account for volatility and market regime without dropping below 0.20x.
   const strength = Math.max(0, Math.min(1, sig.strength));
   const convictionFactor = 1 + strength * 1.5;
   const volatilityFactor =
